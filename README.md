@@ -11,6 +11,7 @@ top of your list. The popover dismisses and focus returns to where you were.
 - Frameless window — the header row is the title bar (drag handle + window buttons)
 - Pin todos to a small always-on-top desktop panel: your "get this done today" shortlist
 - Add / complete / delete todos, newest on top
+- Every delete can be undone for eight seconds (Undo button, or Ctrl+Z outside a text field); deleting a task does not ask first
 - Completed items collapse into a "Completed" section with one-click clear
 - Local-first storage (`todos.json` in the app's userData folder)
 - Right-click any card - list, board, subtask or pinned - for its reference (`jot:<id> "text"`)
@@ -62,12 +63,14 @@ Produces an NSIS installer under `dist/`.
 | `src/main/windows.ts` | Main window + capture popover creation/positioning |
 | `src/main/data-dir.ts` | Where the data lives, and the one-time move into `JOT_DATA_DIR` |
 | `src/core/store.ts` | In-memory todo store, persistence, change broadcast |
+| `src/core/undo.ts` | What a delete takes out and putting it back in place (pure) |
 | `src/core/storage.ts` | `StorageAdapter` interface + local JSON impl (sync seam) |
 | `src/core/types.ts` | `Todo`, `Category`, `Tag`, `JotState` and the IPC surface |
 | `src/preload/index.ts` | `window.jot` / `window.capture` IPC bridge |
 | `src/renderer/src/main/` | Main list UI (React) |
 | `src/renderer/src/capture/` | Quick-capture popover UI (React) |
 | `src/renderer/src/pinboard/` | Pinned-todos desktop panel UI (React) |
+| `src/renderer/src/main/undoOffer.ts` | The one door every delete goes through, and the Undo offer it raises |
 | `src/renderer/src/shared/` | Pieces used by more than one of those (card menu, tags, dates) |
 | `src/mcp/` | MCP server over the same `todos.json`; see [docs/mcp.md](docs/mcp.md) |
 

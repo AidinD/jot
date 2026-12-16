@@ -3,6 +3,76 @@
 Key decisions for Jot and the reasoning behind them. See git history and the
 transcript for the step-by-step; this file is only the choices worth revisiting.
 
+## 2026-12-16 - Undo after every delete, and no question before deleting a task (1.5.53)
+
+**The ask.** "behöver en bekräftelseprompt på delete så man inte råkar ta bort
+något, alternativt en undo" - and, offered the two, "ok, ångra låter bra". Nib got
+the same change first (0.25.5, `2dba4d2`) by mistake; this is Jot's, shaped the same
+so the suite behaves alike.
+
+**What was there.** Nine ways to lose something, one of which asked first. Deleting
+a task - the × on a list row, a board card, a completed row or a subtask - asked
+nothing and could not be recovered, and took the task's images off the disk with it.
+So did deleting a tag (stripped from every task that carried it), clearing the
+completed section in one click, and removing an image from a task. Only deleting a
+list asked, with "This can't be undone". Archive is not a delete and stays as it is;
+the MCP server has no delete tool at all.
+
+**Decided.**
+
+- **Undo after each of them.** A toast at the bottom - `Deleted "<title>"`, an Undo
+  button, a bar that runs out over eight seconds. A new delete replaces it, and the
+  one it replaces is final. Ctrl+Z does the same, **only when the keyboard is not in
+  a text field** - inside one it stays the field's own undo, and a task coming back
+  while a sentence is being corrected would be the wrong surprise. The button works
+  from anywhere. All of it goes through `main/undoOffer.ts`: a button calls
+  `deleteTask(id)`, not `jotApi().removeTodo(id)`, so "every delete offers Undo" is
+  true because there is one door, not because five components remembered.
+- **Undo restores into the board as it is now** (`core/undo.ts`, pure). Each delete
+  reads what is leaving with its place; putting it back inserts after the task that
+  was before it, else before the one that was after it, else at the old index. Not
+  the index alone: an agent adding a task at the top of `todos.json` while the toast
+  is up shifts every index by one, and "the same index" would be a task moved. What
+  changed in between is kept. A subtask whose parent went meanwhile returns as a
+  top-level task (as from the archive), a list or tag deleted meanwhile is let go of
+  instead of left dangling, and nothing is put back twice.
+- **Images are held in memory, not in a trash folder.** `removeTodo` still takes
+  the task's `jot-images/<id>/` off disk at once - a deleted task should be gone from
+  the synced folder on every machine - and keeps the bytes in the main process until
+  the window lets the offer go (60 s backstop). A Jot that quits inside the eight
+  seconds has deleted it, which is what was asked; nothing deleted lingers in
+  Dropbox. Same choice as Nib's. Cost: a delete of a task with large images holds
+  them in memory for those seconds.
+- **Deleting a task no longer asks** - there was nothing to ask. A **list with tasks
+  still asks**, in the app's own dialog with Cancel focused, now saying how many
+  tasks go with it and that Undo brings them back; it is the one delete where the
+  count is worth reading first. An **empty list** is deleted at once and offered back.
+  **Clear** (completed) does not ask either: it is a deliberate button over a visible
+  count, and the toast says how many were cleared.
+- **A deleted list's tasks include their subtasks.** `removeCategory` used to filter
+  on the task's own `categoryId` only, leaving any subtask filed elsewhere behind
+  with a parent that no longer existed. It now takes subtasks with their parent, as
+  `removeTodo` and `clearCompleted` always did.
+- **Only the main window.** The pinboard and capture popover delete nothing.
+
+**The bridge.** Every delete now resolves to a receipt `{ token, label }` (or null
+for nothing there), and `restoreDeleted` / `forgetDeleted` are optional on
+`JotApi`. Helm mounts this UI with its own bridge: a bridge that returns nothing
+gets no toast, rather than an Undo button that cannot work.
+
+**Not done.** Deleting a list still leaves its tasks' image folders on disk - that
+was already so (`removeCategory` never cleaned them), and undo is trivially right for
+it. Fixing the leak would need the bytes held the way `removeTodo`'s are.
+
+**Tests.** `scripts/test-undo.mjs` (`npm run test:undo`) - positions and parents on
+boards built in memory, and the store on a scratch directory under the OS temp dir:
+images off disk and back byte for byte, a restore that happens once, a delete that
+is let go. `scripts/test-undo-e2e.mjs` (`npm run test:undo:e2e`) - the built app on a
+scratch data dir and its own userData, driven over CDP: a task and a list deleted and
+brought back (button and Ctrl+Z), Ctrl+Z inside and outside a text field, the toast
+replaced by the next delete, a subtask, and a delete left alone for eight seconds
+that is then final. Neither touches the real board.
+
 ## 2026-11-25 - Subtask sort is a view, kept per parent in the UI
 
 **Decided.** The subtask list has a small sort control next to the "n/m done"

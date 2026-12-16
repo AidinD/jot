@@ -1,4 +1,5 @@
 import { jotApi } from '../jotApiClient'
+import { deleteTask } from './undoOffer'
 import { useState } from 'react'
 import type { Todo, TodoStatus } from '@shared/types'
 import { CardMenu, useCardMenu } from '@shared/CardMenu'
@@ -131,7 +132,7 @@ export function SubtaskList({ parentId, subtasks, onSelect }: SubtaskListProps):
                 title="Delete subtask"
                 onClick={(e) => {
                   e.stopPropagation()
-                  jotApi().removeTodo(subtask.id)
+                  void deleteTask(subtask.id)
                 }}
               >
                 ×

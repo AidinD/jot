@@ -1,6 +1,6 @@
 {
   "name": "jot",
-  "version": "1.5.52",
+  "version": "1.5.53",
   "description": "A keyboard-first quick-capture todo app",
   "main": "./out/main/index.js",
   "author": "Aidin",
@@ -25,6 +25,8 @@
     "mcp": "node src/mcp/server.js",
     "test:archive": "npm run build:core && node scripts/test-archive-roundtrip.mjs",
     "test:subtask-sort": "node scripts/test-subtask-sort.mjs",
+    "test:undo": "node scripts/test-undo.mjs",
+    "test:undo:e2e": "node scripts/test-undo-e2e.mjs",
     "test:mcp": "node scripts/test-mcp-tools.mjs",
     "test:mcp:e2e": "node scripts/test-mcp-e2e.mjs",
     "test:mcp:concurrent": "node scripts/test-mcp-concurrent-writes.mjs"

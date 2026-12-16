@@ -1,4 +1,5 @@
 import { jotApi } from '../jotApiClient'
+import { deleteTag } from './undoOffer'
 import { useEffect, useState } from 'react'
 import type { Tag } from '@shared/types'
 
@@ -104,7 +105,7 @@ export function TagManager({ tags, onClose }: TagManagerProps): JSX.Element {
               <button
                 className="tag-delete"
                 title="Delete tag"
-                onClick={() => jotApi().removeTag(tag.id)}
+                onClick={() => void deleteTag(tag.id)}
               >
                 ×
               </button>

@@ -1,10 +1,47 @@
 import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
-import { dirname, join, extname } from 'path'
-import type { ArchivedTodo, Category, JotState, Tag, TagEmphasis, Todo, TodoStatus } from './types'
+import { dirname, join, extname, relative } from 'path'
+import type { ArchivedTodo, Category, DeleteReceipt, JotState, Tag, TagEmphasis, Todo, TodoStatus } from './types'
 import { writeFileAtomic, type StorageAdapter } from './storage'
+import {
+  putBack,
+  takeCategory,
+  takeCompleted,
+  takeImage,
+  takeTag,
+  takeTask,
+  type HeldFile,
+  type Taken
+} from './undo'
 
 type ChangeListener = (state: JotState) => void
+
+// How long a delete stays restorable if the window never says. The window's own
+// offer is shorter; this only bounds what the main process holds in memory.
+const HOLD_BACKSTOP_MS = 60_000
+
+/** Every file under `dir`, as paths relative to `root`, with its bytes. A missing dir is none. */
+async function readFilesUnder(root: string, dir: string): Promise<HeldFile[]> {
+  let entries
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true })
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return []
+    }
+    throw e
+  }
+  const files: HeldFile[] = []
+  for (const entry of entries) {
+    const absolute = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...(await readFilesUnder(root, absolute)))
+    } else {
+      files.push({ path: relative(root, absolute), bytes: await fs.readFile(absolute) })
+    }
+  }
+  return files
+}
 
 // Category accent palette, assigned round-robin as categories are created.
 const CATEGORY_COLORS = [
@@ -254,7 +291,11 @@ export class TodoStore {
     return relativePath
   }
 
-  async removeImage(todoId: string, imagePath: string): Promise<void> {
+  async removeImage(todoId: string, imagePath: string): Promise<DeleteReceipt | null> {
+    const absolutePath = join(this.dataDir, imagePath)
+    // The bytes first: once the file is unlinked, an undo has nothing to write back.
+    const bytes = await fs.readFile(absolutePath).catch(() => null)
+    const taken = takeImage(this.state, todoId, imagePath)
     this.state.todos = this.state.todos.map((todo) => {
       if (todo.id !== todoId) {
         return todo
@@ -267,7 +308,6 @@ export class TodoStore {
     })
     await this.persist()
 
-    const absolutePath = join(this.dataDir, imagePath)
     try {
       await fs.unlink(absolutePath)
     } catch (e) {
@@ -282,6 +322,7 @@ export class TodoStore {
     // since a todo that keeps existing but loses all its images hits the
     // same leak.
     await this.removeImageDirIfEmpty(todoId)
+    return taken === null ? null : this.hold(taken, bytes === null ? [] : [{ path: imagePath, bytes }])
   }
 
   /** Deletes jot-images/<todoId>/ if it exists and is now empty. Best-effort. */
@@ -300,31 +341,40 @@ export class TodoStore {
     }
   }
 
-  async removeTodo(id: string): Promise<void> {
+  /**
+   * Remove a task and its subtasks. Returns what to hand to `restoreDeleted` to
+   * take it back, or null when there was no such task. The images go off disk at
+   * once - a deleted task should be gone from the synced folder on every machine
+   * - and their bytes are kept in memory until the undo expires, see `hold`.
+   */
+  async removeTodo(id: string): Promise<DeleteReceipt | null> {
     // Removing a task also removes its subtasks (one level deep, so a single
     // pass is enough — subtasks cannot have their own subtasks).
-    const removedIds = this.state.todos
-      .filter((todo) => todo.id === id || todo.parentId === id)
-      .map((todo) => todo.id)
-    this.state.todos = this.state.todos.filter((todo) => {
-      return todo.id !== id && todo.parentId !== id
-    })
+    const taken = takeTask(this.state, id)
+    if (taken === null) {
+      return null
+    }
+    const removedIds = new Set(taken.items.map((entry) => entry.todo.id))
+    this.state.todos = this.state.todos.filter((todo) => !removedIds.has(todo.id))
     await this.persist()
 
     // A removed todo's (and its subtasks') jot-images/<id>/ dir has no other
     // owner and nothing else will ever delete it - without this, every
     // deleted card that ever had an image leaks its files on disk forever
     // (found 2026-08-04: 128 orphaned dirs, 8+ MB, going back a long time).
+    const files: HeldFile[] = []
     await Promise.all(
-      removedIds.map(async (removedId) => {
+      [...removedIds].map(async (removedId) => {
         const dirPath = join(this.dataDir, 'jot-images', removedId)
         try {
+          files.push(...(await readFilesUnder(this.dataDir, dirPath)))
           await fs.rm(dirPath, { recursive: true, force: true })
         } catch (e) {
           console.error('Failed to remove image dir for deleted todo', e)
         }
       })
     )
+    return this.hold(taken, files)
   }
 
   async setTodoCategory(id: string, categoryId: string | null): Promise<void> {
@@ -367,7 +417,8 @@ export class TodoStore {
     await this.persist()
   }
 
-  async clearCompleted(): Promise<void> {
+  async clearCompleted(): Promise<DeleteReceipt | null> {
+    const taken = takeCompleted(this.state)
     const doneIds = new Set(
       this.state.todos.filter((todo) => todo.status === 'done').map((todo) => todo.id)
     )
@@ -383,6 +434,7 @@ export class TodoStore {
       return true
     })
     await this.persist()
+    return taken === null ? null : this.hold(taken, [])
   }
 
   // Archive mutations run one at a time. Each of them reads the board, reads
@@ -613,14 +665,18 @@ export class TodoStore {
   }
 
   /**
-   * Remove a category AND delete every todo filed under it. This is
-   * destructive — the renderer must confirm with the user first (see the
-   * delete-list warning prompt in Sidebar).
+   * Remove a category AND delete every todo filed under it - and their
+   * subtasks, which would otherwise be left behind with a parent that is gone.
+   * This is destructive; the renderer asks first when there is anything on the
+   * list, and offers the undo either way (see `restoreDeleted`).
    */
-  async removeCategory(id: string): Promise<void> {
+  async removeCategory(id: string): Promise<DeleteReceipt | null> {
+    const taken = takeCategory(this.state, id)
+    const going = new Set(taken?.items.map((entry) => entry.todo.id) ?? [])
     this.state.categories = this.state.categories.filter((cat) => cat.id !== id)
-    this.state.todos = this.state.todos.filter((todo) => todo.categoryId !== id)
+    this.state.todos = this.state.todos.filter((todo) => !going.has(todo.id))
     await this.persist()
+    return taken === null ? null : this.hold(taken, [])
   }
 
   async reorderCategories(orderedIds: string[]): Promise<void> {
@@ -682,7 +738,8 @@ export class TodoStore {
   /**
    * Remove a tag definition and strip its id from every todo that carried it.
    */
-  async removeTag(id: string): Promise<void> {
+  async removeTag(id: string): Promise<DeleteReceipt | null> {
+    const taken = takeTag(this.state, id)
     this.state.tags = this.state.tags.filter((tag) => tag.id !== id)
     this.state.todos = this.state.todos.map((todo) => {
       if (!todo.tags.includes(id)) {
@@ -691,6 +748,63 @@ export class TodoStore {
       return { ...todo, tags: todo.tags.filter((tagId) => tagId !== id) }
     })
     await this.persist()
+    return taken === null ? null : this.hold(taken, [])
+  }
+
+  /*
+   * Undo after a delete. A delete hands back a token; the window offers it for a
+   * few seconds and either calls `restoreDeleted` or lets it go with
+   * `forgetDeleted`. What is kept is the removed items with their places, and
+   * the bytes of any files the delete took off disk - in memory, not in a trash
+   * folder: a deleted task should be gone from the synced folder on every
+   * machine, and a Jot that quits inside the window has deleted it, which is
+   * what was asked. The timer is the backstop for a window that never says.
+   */
+  private readonly held = new Map<string, { taken: Taken; files: HeldFile[]; timer: ReturnType<typeof setTimeout> }>()
+
+  private hold(taken: Taken, files: HeldFile[]): DeleteReceipt {
+    const token = randomUUID()
+    const timer = setTimeout(() => this.held.delete(token), HOLD_BACKSTOP_MS)
+    timer.unref?.()
+    this.held.set(token, { taken, files, timer })
+    return { token, label: taken.label }
+  }
+
+  /** Take a delete back. False when it was let go, was already taken back, or has nowhere left to go. */
+  async restoreDeleted(token: string): Promise<boolean> {
+    const entry = this.held.get(token)
+    if (entry === undefined) {
+      return false
+    }
+    // Decided on the board as it is now, before anything is written: an undo
+    // that has nothing to put back must not leave files behind.
+    if (!putBack(this.state, entry.taken).restored) {
+      this.forgetDeleted(token)
+      return false
+    }
+    this.held.delete(token)
+    clearTimeout(entry.timer)
+    // The files before the rows: a task back on the board without its images
+    // would show broken ones.
+    for (const file of entry.files) {
+      const absolute = join(this.dataDir, file.path)
+      await fs.mkdir(dirname(absolute), { recursive: true })
+      await fs.writeFile(absolute, file.bytes)
+    }
+    // Applied and persisted with nothing awaited between, like every mutation,
+    // and against the board as it is after the file writes.
+    const result = putBack(this.state, entry.taken)
+    this.state = result.state
+    await this.persist()
+    return result.restored
+  }
+
+  forgetDeleted(token: string): void {
+    const entry = this.held.get(token)
+    if (entry !== undefined) {
+      clearTimeout(entry.timer)
+      this.held.delete(token)
+    }
   }
 
   async setTodoTags(todoId: string, tagIds: string[]): Promise<void> {

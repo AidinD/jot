@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { windowControlsBridge } from 'keel/window'
-import type { ArchivedTodo, JotState, TagEmphasis, TodoStatus } from '../core/types'
+import type { ArchivedTodo, DeleteReceipt, JotState, TagEmphasis, TodoStatus } from '../core/types'
 
 const jotApi = {
   getState: (): Promise<JotState> => {
@@ -41,13 +41,13 @@ const jotApi = {
   addImageData: (todoId: string, bytes: Uint8Array, ext: string): Promise<void> => {
     return ipcRenderer.invoke('todos:addImageData', todoId, bytes, ext)
   },
-  removeImage: (todoId: string, imagePath: string): Promise<void> => {
+  removeImage: (todoId: string, imagePath: string): Promise<DeleteReceipt | null> => {
     return ipcRenderer.invoke('todos:removeImage', todoId, imagePath)
   },
   getImagePath: (relativePath: string): Promise<string> => {
     return ipcRenderer.invoke('images:resolve', relativePath)
   },
-  removeTodo: (id: string): Promise<void> => {
+  removeTodo: (id: string): Promise<DeleteReceipt | null> => {
     return ipcRenderer.invoke('todos:remove', id)
   },
   setTodoCategory: (id: string, categoryId: string | null): Promise<void> => {
@@ -56,7 +56,7 @@ const jotApi = {
   reorderTodos: (orderedVisibleIds: string[]): Promise<void> => {
     return ipcRenderer.invoke('todos:reorder', orderedVisibleIds)
   },
-  clearCompleted: (): Promise<void> => {
+  clearCompleted: (): Promise<DeleteReceipt | null> => {
     return ipcRenderer.invoke('todos:clearCompleted')
   },
   archiveCompleted: (): Promise<number> => {
@@ -86,7 +86,7 @@ const jotApi = {
   pickFolder: (defaultPath?: string): Promise<string | null> => {
     return ipcRenderer.invoke('dialog:pickFolder', defaultPath)
   },
-  removeCategory: (id: string): Promise<void> => {
+  removeCategory: (id: string): Promise<DeleteReceipt | null> => {
     return ipcRenderer.invoke('categories:remove', id)
   },
   reorderCategories: (orderedIds: string[]): Promise<void> => {
@@ -101,8 +101,14 @@ const jotApi = {
   ): Promise<void> => {
     return ipcRenderer.invoke('tags:update', id, patch)
   },
-  removeTag: (id: string): Promise<void> => {
+  removeTag: (id: string): Promise<DeleteReceipt | null> => {
     return ipcRenderer.invoke('tags:remove', id)
+  },
+  restoreDeleted: (token: string): Promise<boolean> => {
+    return ipcRenderer.invoke('deleted:restore', token)
+  },
+  forgetDeleted: (token: string): Promise<void> => {
+    return ipcRenderer.invoke('deleted:forget', token)
   },
   setTodoTags: (todoId: string, tagIds: string[]): Promise<void> => {
     return ipcRenderer.invoke('todos:setTags', todoId, tagIds)

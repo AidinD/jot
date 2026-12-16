@@ -28,6 +28,8 @@ import { ConfirmModal } from './ConfirmModal'
 import { ArchiveView } from './ArchiveView'
 import { TagManager } from './TagManager'
 import { PriorityBand } from './PriorityBand'
+import { UndoToast } from './UndoToast'
+import { clearFinished, deleteList, deleteTask } from './undoOffer'
 
 const MAX_ADD_SUGGESTIONS = 6
 
@@ -814,7 +816,14 @@ export function App(): JSX.Element {
               jotApi().renameCategory(id, name)
             }}
             onRemoveCategory={(id) => {
-              setPendingDeleteCatId(id)
+              // An empty list has nothing to lose and is offered back like any
+              // delete; one with tasks on it asks first, because the tasks that
+              // go with it are worth reading about before deciding.
+              if (state.todos.some((todo) => todo.categoryId === id)) {
+                setPendingDeleteCatId(id)
+              } else {
+                void deleteList(id, filter === id ? () => setFilter(id) : undefined)
+              }
             }}
             onCycleCategoryDomain={(id, current, back) => {
               // Forward (left-click): none -> private -> work -> none. Private
@@ -984,7 +993,7 @@ export function App(): JSX.Element {
                                 sortable={sortMode === 'manual'}
                                 dropEdge={dropTarget?.id === todo.id ? dropTarget.edge : null}
                                 onSetStatus={(id, status) => jotApi().setStatus(id, status)}
-                                onRemove={(id) => jotApi().removeTodo(id)}
+                                onRemove={(id) => void deleteTask(id)}
                                 onSelect={toggleSelectTodo}
                                 onStartEdit={setEditingTodoId}
                                 onStopEdit={() => setEditingTodoId(null)}
@@ -1028,7 +1037,7 @@ export function App(): JSX.Element {
                           className="link-button"
                           onClick={(e) => {
                             e.stopPropagation()
-                            jotApi().clearCompleted()
+                            void clearFinished()
                           }}
                         >
                           Clear
@@ -1054,7 +1063,7 @@ export function App(): JSX.Element {
                                 className="remove-button"
                                 title="Delete"
                                 onClick={() => {
-                                  jotApi().removeTodo(todo.id)
+                                  void deleteTask(todo.id)
                                 }}
                               >
                                 ×
@@ -1110,6 +1119,8 @@ export function App(): JSX.Element {
             </button>
           </div>
         ) : null}
+
+        <UndoToast />
       </DndContext>
 
       {pendingDeleteCat !== null ? (
@@ -1117,13 +1128,15 @@ export function App(): JSX.Element {
           title="Delete list"
           message={
             pendingDeleteCount > 0
-              ? `Delete "${pendingDeleteCat.name}" and its ${pendingDeleteCount} task${pendingDeleteCount === 1 ? '' : 's'}? This can't be undone.`
-              : `Delete "${pendingDeleteCat.name}"? This can't be undone.`
+              ? `Delete "${pendingDeleteCat.name}" and its ${pendingDeleteCount} task${pendingDeleteCount === 1 ? '' : 's'}? Undo brings ${pendingDeleteCount === 1 ? 'it' : 'them'} back for a few seconds after.`
+              : `Delete "${pendingDeleteCat.name}"?`
           }
           confirmLabel="Delete"
           danger
           onConfirm={() => {
-            jotApi().removeCategory(pendingDeleteCat.id)
+            // Selected when deleted: select it again if it comes back.
+            const id = pendingDeleteCat.id
+            void deleteList(id, filter === id ? () => setFilter(id) : undefined)
             setPendingDeleteCatId(null)
           }}
           onCancel={() => setPendingDeleteCatId(null)}

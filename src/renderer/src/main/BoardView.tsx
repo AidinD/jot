@@ -1,4 +1,5 @@
 import { jotApi } from '../jotApiClient'
+import { clearFinished, deleteTask } from './undoOffer'
 import { useState, type CSSProperties } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -151,7 +152,7 @@ function BoardColumn({
               >
                 Archive
               </button>
-              <button className="link-button" onClick={() => jotApi().clearCompleted()}>
+              <button className="link-button" onClick={() => void clearFinished()}>
                 Clear
               </button>
             </>
@@ -252,7 +253,7 @@ function BoardCard({
         title="Delete"
         onClick={(e) => {
           e.stopPropagation()
-          jotApi().removeTodo(todo.id)
+          void deleteTask(todo.id)
         }}
       >
         ×

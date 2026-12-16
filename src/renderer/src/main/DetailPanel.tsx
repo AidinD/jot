@@ -1,4 +1,5 @@
 import { jotApi } from '../jotApiClient'
+import { deleteImage } from './undoOffer'
 import { useEffect, useRef, useState } from 'react'
 import type { Category, Tag, Todo, TodoStatus } from '@shared/types'
 import { fromDateInputValue, toDateInputValue } from '@shared/deadline'
@@ -205,7 +206,7 @@ export function DetailPanel({
   }
 
   function handleRemoveImage(imagePath: string): void {
-    jotApi().removeImage(todo.id, imagePath)
+    void deleteImage(todo.id, imagePath)
   }
 
   const created = new Date(todo.createdAt)

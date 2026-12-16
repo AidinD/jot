@@ -88,6 +88,16 @@ export interface JotState {
   tags: Tag[]
 }
 
+/**
+ * What a delete hands back so the window can offer to take it back: the line to
+ * show ("Deleted ...") and the token to give to `restoreDeleted`. Null when
+ * there was nothing to delete.
+ */
+export interface DeleteReceipt {
+  token: string
+  label: string
+}
+
 export type ViewMode = 'list' | 'board'
 
 /**
@@ -131,10 +141,15 @@ export interface JotApi {
   copyText?: (text: string) => Promise<void>
   addSubtask: (parentId: string, text: string) => Promise<string>
   updateTodo: (id: string, patch: { text?: string; description?: string }) => Promise<void>
-  removeTodo: (id: string) => Promise<void>
+  /**
+   * Every delete resolves to a receipt (or null when nothing was there). A host
+   * whose bridge predates undo resolves to nothing at all, and the UI then offers
+   * no undo - which is why the type admits `void` and `restoreDeleted` is optional.
+   */
+  removeTodo: (id: string) => Promise<DeleteReceipt | null | void>
   setTodoCategory: (id: string, categoryId: string | null) => Promise<void>
   reorderTodos: (orderedVisibleIds: string[]) => Promise<void>
-  clearCompleted: () => Promise<void>
+  clearCompleted: () => Promise<DeleteReceipt | null | void>
   archiveCompleted: () => Promise<number>
   /** Everything that has left the board, newest first. */
   readArchive: () => Promise<ArchivedTodo[]>
@@ -147,7 +162,7 @@ export interface JotApi {
   setCategoryRepoPath: (id: string, repoPath: string) => Promise<void>
   setCategoryDomain: (id: string, domain: 'work' | 'private' | null) => Promise<void>
   pickFolder: (defaultPath?: string) => Promise<string | null>
-  removeCategory: (id: string) => Promise<void>
+  removeCategory: (id: string) => Promise<DeleteReceipt | null | void>
   reorderCategories: (orderedIds: string[]) => Promise<void>
   addTag: (
     name: string,
@@ -159,11 +174,15 @@ export interface JotApi {
     id: string,
     patch: { name?: string; color?: string; description?: string; emphasis?: TagEmphasis | null }
   ) => Promise<void>
-  removeTag: (id: string) => Promise<void>
+  removeTag: (id: string) => Promise<DeleteReceipt | null | void>
   setTodoTags: (todoId: string, tagIds: string[]) => Promise<void>
   addImage: (todoId: string) => Promise<void>
   addImageData: (todoId: string, bytes: Uint8Array, ext: string) => Promise<void>
-  removeImage: (todoId: string, imagePath: string) => Promise<void>
+  removeImage: (todoId: string, imagePath: string) => Promise<DeleteReceipt | null | void>
+  /** Take a delete back, by the token its receipt gave. False when it can no longer be. */
+  restoreDeleted?: (token: string) => Promise<boolean>
+  /** Say a delete will not be taken back, so the host may drop what it holds for it. */
+  forgetDeleted?: (token: string) => Promise<void>
   getImagePath: (relativePath: string) => Promise<string>
   onChanged: (callback: (state: JotState) => void) => () => void
 }

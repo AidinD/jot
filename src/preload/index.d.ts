@@ -1,4 +1,4 @@
-import type { ArchivedTodo, JotState, TagEmphasis, TodoStatus } from '../core/types'
+import type { ArchivedTodo, DeleteReceipt, JotState, TagEmphasis, TodoStatus } from '../core/types'
 
 interface JotBridge {
   getState: () => Promise<JotState>
@@ -17,12 +17,12 @@ interface JotBridge {
   updateTodo: (id: string, patch: { text?: string; description?: string }) => Promise<void>
   addImage: (todoId: string) => Promise<void>
   addImageData: (todoId: string, bytes: Uint8Array, ext: string) => Promise<void>
-  removeImage: (todoId: string, imagePath: string) => Promise<void>
+  removeImage: (todoId: string, imagePath: string) => Promise<DeleteReceipt | null>
   getImagePath: (relativePath: string) => Promise<string>
-  removeTodo: (id: string) => Promise<void>
+  removeTodo: (id: string) => Promise<DeleteReceipt | null>
   setTodoCategory: (id: string, categoryId: string | null) => Promise<void>
   reorderTodos: (orderedVisibleIds: string[]) => Promise<void>
-  clearCompleted: () => Promise<void>
+  clearCompleted: () => Promise<DeleteReceipt | null>
   archiveCompleted: () => Promise<number>
   readArchive: () => Promise<ArchivedTodo[]>
   archiveTodo: (id: string) => Promise<number>
@@ -32,11 +32,13 @@ interface JotBridge {
   setCategoryRepoPath: (id: string, repoPath: string) => Promise<void>
   setCategoryDomain: (id: string, domain: 'work' | 'private' | null) => Promise<void>
   pickFolder: (defaultPath?: string) => Promise<string | null>
-  removeCategory: (id: string) => Promise<void>
+  removeCategory: (id: string) => Promise<DeleteReceipt | null>
   reorderCategories: (orderedIds: string[]) => Promise<void>
   addTag: (name: string, color: string, description: string) => Promise<string>
   updateTag: (id: string, patch: { name?: string; color?: string; description?: string; emphasis?: TagEmphasis | null }) => Promise<void>
-  removeTag: (id: string) => Promise<void>
+  removeTag: (id: string) => Promise<DeleteReceipt | null>
+  restoreDeleted: (token: string) => Promise<boolean>
+  forgetDeleted: (token: string) => Promise<void>
   setTodoTags: (todoId: string, tagIds: string[]) => Promise<void>
   onChanged: (callback: (state: JotState) => void) => () => void
   onUpdateReady: (callback: (version: string) => void) => () => void

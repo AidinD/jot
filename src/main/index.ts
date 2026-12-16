@@ -389,6 +389,13 @@ function registerIpc(): void {
   ipcMain.handle('tags:remove', (_event, id: string) => {
     return store.removeTag(id)
   })
+  // Undo after a delete: the token a delete's receipt carried. See TodoStore.hold.
+  ipcMain.handle('deleted:restore', (_event, token: string) => {
+    return store.restoreDeleted(token)
+  })
+  ipcMain.handle('deleted:forget', (_event, token: string) => {
+    store.forgetDeleted(token)
+  })
   ipcMain.handle('todos:setTags', (_event, todoId: string, tagIds: string[]) => {
     return store.setTodoTags(todoId, tagIds)
   })
