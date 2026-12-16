@@ -3,6 +3,43 @@
 Key decisions for Jot and the reasoning behind them. See git history and the
 transcript for the step-by-step; this file is only the choices worth revisiting.
 
+## 2026-12-16 - Every delete asks first again, and the undo stays behind it (1.5.54)
+
+**The ask.** After 1.5.53 shipped "delete at once, offer Undo", Aidin changed his
+mind: "där kanske det är bättre med en prompt på delete", and with a screenshot of
+an epic's card, "dessa frågade inte". Each subtask row there has an archive icon
+and an × side by side; the × deleted at once. That was the path that bit him, and
+the neighbouring button makes the misclick easy.
+
+**Decided.** Every delete asks first - the subtask ×, a task in the list, on a
+board card or in Completed, Clear, a tag, an image, a list with tasks and an empty
+one. Before this only the list asked, so the change is nine paths, not one.
+
+- **A modal, not inline.** `ConfirmModal` was already the app's dialog for a list,
+  with Cancel focused, and the same question has to work in the list, on the board,
+  in the detail panel and in the tag manager. Inline next to the row would have
+  needed a different shape in each, and in a card as tight as the epic's it would
+  move the very buttons being aimed at. Built by hand, never `window.confirm`.
+- **It names what goes.** `Delete "<title>"?`; with children, how many subtasks and
+  images go with it; a list says how many tasks; a tag how many tasks lose it;
+  Clear how many finished tasks. The words come from the board as it is when asked
+  (`askBeforeDelete.ts`, pure), so the question says what will go and nothing else.
+- **Cancel is focused**, so a stray Enter or Space cancels; Esc cancels; Delete is
+  a deliberate second act. Esc is caught before the dialog underneath it, because
+  the tag manager also closes on Esc and the tag question is asked from inside it.
+  The question is drawn last, so it is over the tag manager rather than behind it.
+- **The undo from 1.5.53 stays.** The instruction was not to add undo; it was
+  already shipped, a question gets answered by habit, and removing a working
+  safety net on the strength of "ask instead" would be a larger change than the
+  one asked for. After Delete the toast still offers eight seconds. If that is one
+  safety net too many, it is switched off by making `offerUndo` in `undoOffer.ts`
+  return early; the store side is harmless unused.
+
+**Tests.** `scripts/test-undo-e2e.mjs` now takes each path the same three ways -
+the question names what goes and Cancel has focus, Enter and Esc leave the board
+unchanged, the Delete button deletes - then Undo, with every effect checked in
+`todos.json` and on disk. Scratch data dir and userData, never the real board.
+
 ## 2026-12-16 - Undo after every delete, and no question before deleting a task (1.5.53)
 
 **The ask.** "behöver en bekräftelseprompt på delete så man inte råkar ta bort

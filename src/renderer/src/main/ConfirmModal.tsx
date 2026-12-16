@@ -29,19 +29,22 @@ export function ConfirmModal({
     cancelRef.current?.focus()
     function handleKey(event: KeyboardEvent): void {
       if (event.key === 'Escape') {
+        // Esc answers this question and nothing under it: the tag manager, say,
+        // also closes on Esc, and the question is asked from inside it.
+        event.stopPropagation()
         onCancel()
       }
     }
-    document.addEventListener('keydown', handleKey)
+    window.addEventListener('keydown', handleKey, true)
     return () => {
-      document.removeEventListener('keydown', handleKey)
+      window.removeEventListener('keydown', handleKey, true)
     }
   }, [onCancel])
 
   return (
     <div className="modal-overlay" onClick={onCancel}>
       <div
-        className="modal"
+        className="modal confirm-modal"
         role="dialog"
         aria-modal="true"
         onClick={(event) => event.stopPropagation()}

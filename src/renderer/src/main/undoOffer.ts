@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { DeleteReceipt } from '@shared/types'
 import { jotApi } from '../jotApiClient'
+import { ask, clearQuestion, imageQuestion, listQuestion, tagQuestion, taskQuestion, type Question } from './askBeforeDelete'
 
 /*
  * The offer to take a delete back, and the one place every delete goes through.
@@ -12,12 +13,13 @@ import { jotApi } from '../jotApiClient'
  * 0.25.5, with the same eight seconds, one offer at a time, and the same Ctrl+Z
  * rule (see UndoToast).
  *
- * The alternative was a confirmation before each delete, which Jot had for lists
- * only and which gets answered by habit - an accident goes through it as easily
- * as an intention. Undo is there after the fact, which is when the mistake is
- * noticed. What is deleted is gone from disk at once; the main process keeps it
- * in memory until the offer expires (TodoStore.hold), so nothing deleted lingers
- * in the synced folder.
+ * Every delete here asks first as well (askBeforeDelete.ts) - 1.5.54 put the
+ * question back in front of the ones 1.5.53 had made immediate, because the
+ * subtask × sitting beside the archive button was too easy to hit. The undo stays
+ * as the second line: a question gets answered by habit, so an accident can go
+ * through it. What is deleted is gone from disk at once; the main process keeps
+ * it in memory until the offer expires (TodoStore.hold), so nothing deleted
+ * lingers in the synced folder.
  *
  * One offer at a time, in a module rather than React state, because the buttons
  * that delete sit in five different components and the toast in a sixth.
@@ -103,35 +105,54 @@ export function useUndoOffer(): UndoOffer | null {
   )
 }
 
-/** Delete a task and its subtasks, and offer it back. */
-export function deleteTask(id: string): Promise<void> {
-  return jotApi()
-    .removeTodo(id)
-    .then((receipt) => offerUndo(receipt))
+/*
+ * Every delete below asks first (askBeforeDelete.ts) and, once told yes, deletes and
+ * offers it back. The question is built from the board as it is when asked.
+ */
+async function askThen(
+  build: (state: Awaited<ReturnType<ReturnType<typeof jotApi>['getState']>>) => Omit<Question, 'run'> | null,
+  run: () => Promise<void>
+): Promise<void> {
+  const question = build(await jotApi().getState())
+  if (question !== null) {
+    ask({ ...question, run })
+  }
 }
 
-/** Delete a list and every task on it, and offer it back; `onRestored` runs once it is back. */
+/** Ask, then delete a task or subtask (and any subtasks), and offer it back. */
+export function deleteTask(id: string): Promise<void> {
+  return askThen(
+    (state) => taskQuestion(state, id),
+    () => jotApi().removeTodo(id).then((receipt) => offerUndo(receipt))
+  )
+}
+
+/** Ask, then delete a list and every task on it; `onRestored` runs if it is taken back. */
 export function deleteList(id: string, onRestored?: () => void): Promise<void> {
-  return jotApi()
-    .removeCategory(id)
-    .then((receipt) => offerUndo(receipt, onRestored))
+  return askThen(
+    (state) => listQuestion(state, id),
+    () => jotApi().removeCategory(id).then((receipt) => offerUndo(receipt, onRestored))
+  )
 }
 
 export function deleteTag(id: string): Promise<void> {
-  return jotApi()
-    .removeTag(id)
-    .then((receipt) => offerUndo(receipt))
+  return askThen(
+    (state) => tagQuestion(state, id),
+    () => jotApi().removeTag(id).then((receipt) => offerUndo(receipt))
+  )
 }
 
-/** Clear the finished tasks, and offer them back. */
+/** Ask, then clear the finished tasks. */
 export function clearFinished(): Promise<void> {
-  return jotApi()
-    .clearCompleted()
-    .then((receipt) => offerUndo(receipt))
+  return askThen(
+    (state) => clearQuestion(state),
+    () => jotApi().clearCompleted().then((receipt) => offerUndo(receipt))
+  )
 }
 
 export function deleteImage(todoId: string, imagePath: string): Promise<void> {
-  return jotApi()
-    .removeImage(todoId, imagePath)
-    .then((receipt) => offerUndo(receipt))
+  return askThen(
+    (state) => imageQuestion(state, todoId),
+    () => jotApi().removeImage(todoId, imagePath).then((receipt) => offerUndo(receipt))
+  )
 }

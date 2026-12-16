@@ -24,7 +24,7 @@ import { TodoCard, TodoItem } from './TodoItem'
 import { DetailPanel } from './DetailPanel'
 import { BoardView, boardColumnOrder } from './BoardView'
 import { SortMenu } from './SortMenu'
-import { ConfirmModal } from './ConfirmModal'
+import { DeleteQuestion } from './DeleteQuestion'
 import { ArchiveView } from './ArchiveView'
 import { TagManager } from './TagManager'
 import { PriorityBand } from './PriorityBand'
@@ -126,7 +126,6 @@ export function App(): JSX.Element {
   )
   const [isCompletedCollapsed, setIsCompletedCollapsed] = useState<boolean>(false)
   const [selectedTodoId, setSelectedTodoId] = useState<string | null>(null)
-  const [pendingDeleteCatId, setPendingDeleteCatId] = useState<string | null>(null)
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -417,20 +416,6 @@ export function App(): JSX.Element {
   const toggleSelectTodo = useCallback((id: string) => {
     setSelectedTodoId((prev) => (prev === id ? null : id))
   }, [])
-
-  const pendingDeleteCat = useMemo(() => {
-    if (pendingDeleteCatId === null) {
-      return null
-    }
-    return state.categories.find((c) => c.id === pendingDeleteCatId) ?? null
-  }, [pendingDeleteCatId, state.categories])
-
-  const pendingDeleteCount = useMemo(() => {
-    if (pendingDeleteCatId === null) {
-      return 0
-    }
-    return state.todos.filter((t) => t.categoryId === pendingDeleteCatId).length
-  }, [pendingDeleteCatId, state.todos])
 
   function categoryFor(todo: Todo): Category | null {
     if (todo.categoryId === null) {
@@ -816,14 +801,8 @@ export function App(): JSX.Element {
               jotApi().renameCategory(id, name)
             }}
             onRemoveCategory={(id) => {
-              // An empty list has nothing to lose and is offered back like any
-              // delete; one with tasks on it asks first, because the tasks that
-              // go with it are worth reading about before deciding.
-              if (state.todos.some((todo) => todo.categoryId === id)) {
-                setPendingDeleteCatId(id)
-              } else {
-                void deleteList(id, filter === id ? () => setFilter(id) : undefined)
-              }
+              // Asks first (askBeforeDelete.ts); selected again if it is taken back.
+              void deleteList(id, filter === id ? () => setFilter(id) : undefined)
             }}
             onCycleCategoryDomain={(id, current, back) => {
               // Forward (left-click): none -> private -> work -> none. Private
@@ -1123,32 +1102,15 @@ export function App(): JSX.Element {
         <UndoToast />
       </DndContext>
 
-      {pendingDeleteCat !== null ? (
-        <ConfirmModal
-          title="Delete list"
-          message={
-            pendingDeleteCount > 0
-              ? `Delete "${pendingDeleteCat.name}" and its ${pendingDeleteCount} task${pendingDeleteCount === 1 ? '' : 's'}? Undo brings ${pendingDeleteCount === 1 ? 'it' : 'them'} back for a few seconds after.`
-              : `Delete "${pendingDeleteCat.name}"?`
-          }
-          confirmLabel="Delete"
-          danger
-          onConfirm={() => {
-            // Selected when deleted: select it again if it comes back.
-            const id = pendingDeleteCat.id
-            void deleteList(id, filter === id ? () => setFilter(id) : undefined)
-            setPendingDeleteCatId(null)
-          }}
-          onCancel={() => setPendingDeleteCatId(null)}
-        />
-      ) : null}
-
       {archiveOpen ? (
         <ArchiveView categories={state.categories} onClose={() => setArchiveOpen(false)} />
       ) : null}
       {tagManagerOpen ? (
         <TagManager tags={state.tags} onClose={() => setTagManagerOpen(false)} />
       ) : null}
+
+      {/* Last, so it is over whatever it was asked from: the tag manager is a dialog too. */}
+      <DeleteQuestion />
     </div>
   )
 }
